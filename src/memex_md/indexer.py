@@ -10,6 +10,7 @@ from sqlite3 import Connection
 
 from memex_md.db import (
     delete_note,
+    delete_notes_outside,
     get_indexed_mtimes,
     get_notes_needing_embeddings,
     init_db,
@@ -144,7 +145,7 @@ def index_vault(
     """Index all roots in a vault. Handles DB init and embedding."""
     init_db(conn, model_name, embedding_dim)
 
-    combined = IndexStats()
+    combined = IndexStats(deleted=delete_notes_outside(conn, [str(root) for root in roots]))
     for root_path in roots:
         if not root_path.exists():
             combined.errors.append(f"Root path does not exist: {root_path}")

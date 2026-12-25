@@ -176,6 +176,19 @@ def delete_note(conn: sqlite3.Connection, root: str, path: str) -> None:
     conn.commit()
 
 
+def delete_notes_outside(conn: sqlite3.Connection, roots: list[str]) -> int:
+    """Delete the notes of every root but the given ones, with their embeddings. Returns how many."""
+    rows = conn.execute(
+        "SELECT rowid FROM notes WHERE root NOT IN (SELECT value FROM json_each(?))", (json.dumps(roots),)
+    ).fetchall()
+    rowids = [(row["rowid"],) for row in rows]
+    if _has_embeddings(conn):
+        conn.executemany("DELETE FROM notes_vec WHERE note_rowid = ?", rowids)
+    conn.executemany("DELETE FROM notes WHERE rowid = ?", rowids)
+    conn.commit()
+    return len(rowids)
+
+
 def get_note(conn: sqlite3.Connection, path: str) -> IndexedNote | None:
     """Retrieve a note by path, from any root. Extension .md is optional."""
     row = conn.execute("SELECT * FROM notes WHERE path = ?", (path,)).fetchone()

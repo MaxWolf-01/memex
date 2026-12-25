@@ -413,6 +413,23 @@ class TestVaults:
         assert memex("vault:remove", "me", "--path", notes).out == "Removed vault 'me' (last path removed)\n"
         assert memex("vault:list").out.startswith("No vaults configured.")
 
+    def test_find_lists_no_notes_of_a_removed_path(self, memex: Memex, dirs: tuple[Path, Path]):
+        notes, journal = dirs
+        memex("vault:add", "me", notes, journal, "--model", "none")
+        assert "day.md" in memex("find", "day").out.splitlines()
+        memex("vault:remove", "me", "--path", journal)
+        assert "day.md" not in memex("find", "day").out.splitlines()
+
+    @pytest.mark.usefixtures("sentence_transformers")
+    def test_notes_of_a_removed_path_take_no_place_in_search(self, memex: Memex, dirs: tuple[Path, Path]):
+        notes, journal = dirs
+        write_notes(notes, {"soup.md": "carrot onion"})
+        write_notes(journal, {"day.md": "carrot"})
+        memex("vault:add", "me", notes, journal, "--model", "some/model")
+        assert memex("search", "carrot", "-n", 1).out == "me\n  day.md\n"
+        memex("vault:remove", "me", "--path", journal)
+        assert memex("search", "carrot", "-n", 1).out == "me\n  soup.md\n"
+
     def test_remove_a_whole_vault(self, memex: Memex, dirs: tuple[Path, Path]):
         memex("vault:add", "me", *dirs)
         assert memex("vault:remove", "me").out == "Removed vault 'me'\n"
