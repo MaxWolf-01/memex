@@ -100,7 +100,7 @@ class TestIndexRoot:
         stats = index_root(conn, temp_vault)
 
         assert stats.deleted == 1
-        assert get_note(conn, "note1.md", root=str(temp_vault)) is None
+        assert get_note(conn, "note1.md") is None
 
     def test_detects_new_files(self, conn, temp_vault):
         index_root(conn, temp_vault)

@@ -3,8 +3,8 @@
 import os
 import subprocess
 import sys
+import tomllib
 from collections.abc import Callable
-from importlib.metadata import version
 from pathlib import Path
 from unittest.mock import patch
 
@@ -38,8 +38,9 @@ def write_notes(root: Path, notes: dict[str, str]) -> None:
 class TestEntryPoint:
     @pytest.mark.parametrize("flag", ["--version", "-V"])
     def test_version(self, memex: Memex, flag: str):
+        pyproject = tomllib.loads((Path(__file__).parent.parent / "pyproject.toml").read_text())
         ran = memex(flag)
-        assert (ran.code, ran.out) == (0, version("memex-md") + "\n")
+        assert (ran.code, ran.out) == (0, pyproject["project"]["version"] + "\n")
 
     @pytest.mark.parametrize("module", ["memex_md", "memex_md.cli"])
     def test_runs_as_a_module(self, tmp_path: Path, module: str):
@@ -412,6 +413,15 @@ class TestLogs:
         memex.log.write_text("".join(f"entry {i}\n" for i in range(30)))
         assert memex("logs").out.splitlines() == [f"entry {i}" for i in range(10, 30)]
         assert memex("logs", "-n", 2).out == "entry 28\nentry 29\n"
+
+    def test_shows_what_earlier_commands_logged(self, tmp_path: Path):
+        write_notes(tmp_path / "work", {"auth.md": ""})
+        for command in (["vault:add", "work", str(tmp_path / "work"), "--model", "none"], ["find", "auth"]):
+            _run_module("memex_md", *command, home=tmp_path)
+        assert (
+            'find(query="auth", vault=None, limit=10) -> 1 results'
+            in _run_module("memex_md", "logs", home=tmp_path).stdout
+        )
 
     def test_no_log_yet(self, memex: Memex):
         ran = memex("logs")

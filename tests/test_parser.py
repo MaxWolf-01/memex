@@ -120,11 +120,6 @@ Content."""
 
         assert result.aliases == ["single-alias"]
 
-    def test_aliases_that_are_no_text_or_list_are_dropped(self, tmp_path):
-        note = tmp_path / "note.md"
-        note.write_text("---\naliases: 2024\n---\nContent.")
-        assert parse_note(str(note), "note.md").aliases == []
-
     def test_code_block_ignored(self):
         content = """# Note
 

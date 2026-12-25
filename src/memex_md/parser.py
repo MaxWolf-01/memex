@@ -30,13 +30,9 @@ INLINE_CODE = re.compile(r"`[^`]+`")
 
 
 def _normalize_list(value: object) -> list[str]:
-    if value is None:
-        return []
     if isinstance(value, str):
         return [value]
-    if isinstance(value, list):
-        return [str(v) for v in value]
-    return []
+    return [str(v) for v in value] if isinstance(value, list) else []
 
 
 def strip_code(content: str) -> str:

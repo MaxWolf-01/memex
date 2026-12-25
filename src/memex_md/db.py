@@ -171,21 +171,11 @@ def delete_note(conn: sqlite3.Connection, root: str, path: str) -> None:
     conn.commit()
 
 
-def delete_root(conn: sqlite3.Connection, root: str) -> int:
-    """Delete all notes for a root directory. Returns count of deleted notes."""
-    cursor = conn.execute("DELETE FROM notes WHERE root = ?", (root,))
-    conn.commit()
-    return cursor.rowcount
-
-
-def get_note(conn: sqlite3.Connection, path: str, root: str | None = None) -> IndexedNote | None:
-    """Retrieve a note by path. Searches all roots if root is None, and there the extension .md is optional."""
-    if root:
-        row = conn.execute("SELECT * FROM notes WHERE path = ? AND root = ?", (path, root)).fetchone()
-    else:
-        row = conn.execute("SELECT * FROM notes WHERE path = ?", (path,)).fetchone()
-        if not row and not path.endswith(".md"):
-            row = conn.execute("SELECT * FROM notes WHERE path = ?", (path + ".md",)).fetchone()
+def get_note(conn: sqlite3.Connection, path: str) -> IndexedNote | None:
+    """Retrieve a note by path, from any root. Extension .md is optional."""
+    row = conn.execute("SELECT * FROM notes WHERE path = ?", (path,)).fetchone()
+    if not row and not path.endswith(".md"):
+        row = conn.execute("SELECT * FROM notes WHERE path = ?", (path + ".md",)).fetchone()
 
     return _row_to_note(row) if row else None
 
@@ -196,23 +186,14 @@ def get_indexed_mtimes(conn: sqlite3.Connection, root: str) -> dict[str, float]:
     return {row["path"]: row["mtime"] for row in rows}
 
 
-def get_notes_needing_embeddings(
-    conn: sqlite3.Connection, root: str | None = None
-) -> dict[str, tuple[int, str, str, str, str]]:
+def get_notes_needing_embeddings(conn: sqlite3.Connection) -> dict[str, tuple[int, str, str, str, str]]:
     """Get notes with missing or stale embeddings.
 
     Returns {root+path: (rowid, root, title, content, content_hash)}.
     """
-    if root:
-        rows = conn.execute(
-            """SELECT rowid, root, path, title, content, content_hash FROM notes
-               WHERE root = ? AND (embedding_hash IS NULL OR embedding_hash != content_hash)""",
-            (root,),
-        ).fetchall()
-    else:
-        rows = conn.execute(
-            "SELECT rowid, root, path, title, content, content_hash FROM notes WHERE embedding_hash IS NULL OR embedding_hash != content_hash"
-        ).fetchall()
+    rows = conn.execute(
+        "SELECT rowid, root, path, title, content, content_hash FROM notes WHERE embedding_hash IS NULL OR embedding_hash != content_hash"
+    ).fetchall()
 
     return {
         f"{row['root']}/{row['path']}": (row["rowid"], row["root"], row["title"], row["content"], row["content_hash"])
