@@ -1,7 +1,11 @@
-.PHONY: test check format lint typecheck install dev clean build publish release-patch release-minor release-major
+.PHONY: test coverage check format lint typecheck install dev clean build publish release-patch release-minor release-major
 
 test:
 	uv run pytest
+
+# TESTS on the command line names the test files to run instead, and the report then holds no threshold, since a part of the suite runs a part of the code.
+coverage:
+	uv run pytest --cov --cov-report=term $(if $(TESTS),$(TESTS) --cov-fail-under=0)
 
 check: lint typecheck
 	@echo "All checks passed!"

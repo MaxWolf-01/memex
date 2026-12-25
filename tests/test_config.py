@@ -1,5 +1,6 @@
 """Tests for the embedding device setting: config round trip and model loading."""
 
+import os
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -37,12 +38,8 @@ class TestDeviceConfig:
         assert "device" not in config_path.read_text()
 
 
+@pytest.mark.usefixtures("sentence_transformers")
 class TestModelDevice:
-    @pytest.fixture(autouse=True)
-    def fresh_cache(self):
-        with patch.object(embeddings, "_model", None), patch.object(embeddings, "_model_key", None):
-            yield
-
     def test_device_reaches_sentence_transformers(self):
         with patch("sentence_transformers.SentenceTransformer") as st:
             embeddings.get_model("some/model", "cpu")
@@ -54,3 +51,18 @@ class TestModelDevice:
             assert embeddings.get_model("some/model", "cpu") is first
             embeddings.get_model("some/model", "cuda")
         assert [c.kwargs["device"] for c in st.call_args_list] == ["cpu", "cuda"]
+
+    @pytest.mark.parametrize("set_by_user", ["0", None])
+    def test_progress_bars_are_off_only_while_the_model_loads(self, monkeypatch, set_by_user):
+        if set_by_user is None:
+            monkeypatch.delenv("TQDM_DISABLE", raising=False)
+        else:
+            monkeypatch.setenv("TQDM_DISABLE", set_by_user)
+        during_load = []
+        with patch(
+            "sentence_transformers.SentenceTransformer",
+            side_effect=lambda *a, **k: during_load.append(os.environ["TQDM_DISABLE"]),
+        ):
+            embeddings.get_model("some/model")
+        assert during_load == ["1"]
+        assert os.environ.get("TQDM_DISABLE") == set_by_user

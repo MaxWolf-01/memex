@@ -8,7 +8,6 @@ import sqlite_vec
 
 from memex_md.db import (
     delete_note,
-    delete_root,
     get_indexed_mtimes,
     get_note,
     get_note_rowid,
@@ -93,10 +92,10 @@ class TestUpsertAndGetNote:
         assert result.mtime == 1234567890.0
         assert result.content_hash == "abc123"
 
-    def test_insert_and_retrieve_with_root(self, conn, sample_note):
+    def test_note_carries_its_root(self, conn, sample_note):
         upsert_note(conn, "/vault1", "note.md", sample_note, 1000.0, "hash1")
 
-        result = get_note(conn, "note.md", root="/vault1")
+        result = get_note(conn, "note.md")
         assert result is not None
         assert result.root == "/vault1"
 
@@ -130,12 +129,8 @@ class TestUpsertAndGetNote:
         )
         upsert_note(conn, "/vault2", "note.md", other_note, 2000.0, "hash2")
 
-        result1 = get_note(conn, "note.md", root="/vault1")
-        result2 = get_note(conn, "note.md", root="/vault2")
-        assert result1 is not None
-        assert result2 is not None
-        assert result1.title == "test-note"
-        assert result2.title == "other"
+        assert get_indexed_mtimes(conn, "/vault1") == {"note.md": 1000.0}
+        assert get_indexed_mtimes(conn, "/vault2") == {"note.md": 2000.0}
 
 
 class TestDelete:
@@ -145,18 +140,6 @@ class TestDelete:
 
         delete_note(conn, "/vault1", "note.md")
         assert get_note(conn, "note.md") is None
-
-    def test_delete_root(self, conn, sample_note):
-        upsert_note(conn, "/vault1", "note1.md", sample_note, 1000.0, "h1")
-        upsert_note(conn, "/vault1", "note2.md", sample_note, 1000.0, "h2")
-        upsert_note(conn, "/vault2", "note3.md", sample_note, 1000.0, "h3")
-
-        deleted = delete_root(conn, "/vault1")
-
-        assert deleted == 2
-        assert get_note(conn, "note1.md", root="/vault1") is None
-        assert get_note(conn, "note2.md", root="/vault1") is None
-        assert get_note(conn, "note3.md", root="/vault2") is not None
 
 
 class TestSearchSemantic:
@@ -318,7 +301,7 @@ class TestEmbeddingHashTracking:
         """Note without embedding_hash should need embedding."""
         upsert_note(conn, "/vault1", "note.md", sample_note, 1000.0, "hash1")
 
-        needs = get_notes_needing_embeddings(conn, "/vault1")
+        needs = get_notes_needing_embeddings(conn)
 
         key = "/vault1/note.md"
         assert key in needs
@@ -334,7 +317,7 @@ class TestEmbeddingHashTracking:
         embedding = np.zeros(EMBEDDING_DIM, dtype=np.float32)
         upsert_embedding(conn, rowid, embedding, "hash1")
 
-        needs = get_notes_needing_embeddings(conn, "/vault1")
+        needs = get_notes_needing_embeddings(conn)
 
         assert "/vault1/note.md" not in needs
 
@@ -347,24 +330,13 @@ class TestEmbeddingHashTracking:
         upsert_embedding(conn, rowid, embedding, "hash1")
         upsert_note(conn, "/vault1", "note.md", sample_note, 2000.0, "hash2")
 
-        needs = get_notes_needing_embeddings(conn, "/vault1")
+        needs = get_notes_needing_embeddings(conn)
 
         key = "/vault1/note.md"
         assert key in needs
         assert needs[key][4] == "hash2"  # content_hash
 
-    def test_root_scoped(self, conn, sample_note):
-        """Should only return notes from specified root."""
-        upsert_note(conn, "/vault1", "note.md", sample_note, 1000.0, "h1")
-        upsert_note(conn, "/vault2", "note.md", sample_note, 1000.0, "h2")
-
-        needs = get_notes_needing_embeddings(conn, "/vault1")
-
-        assert len(needs) == 1
-        assert "/vault1/note.md" in needs
-
-    def test_all_roots_when_none(self, conn, sample_note):
-        """Should return notes from all roots when root is None."""
+    def test_same_path_in_two_roots_needs_two_embeddings(self, conn, sample_note):
         upsert_note(conn, "/vault1", "note.md", sample_note, 1000.0, "h1")
         upsert_note(conn, "/vault2", "note.md", sample_note, 1000.0, "h2")
 

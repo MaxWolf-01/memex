@@ -171,23 +171,11 @@ def delete_note(conn: sqlite3.Connection, root: str, path: str) -> None:
     conn.commit()
 
 
-def delete_root(conn: sqlite3.Connection, root: str) -> int:
-    """Delete all notes for a root directory. Returns count of deleted notes."""
-    cursor = conn.execute("DELETE FROM notes WHERE root = ?", (root,))
-    conn.commit()
-    return cursor.rowcount
-
-
-def get_note(conn: sqlite3.Connection, path: str, root: str | None = None) -> IndexedNote | None:
-    """Retrieve a note by path. Searches all roots if root is None. Extension .md is optional."""
-    if root:
-        row = conn.execute("SELECT * FROM notes WHERE path = ? AND root = ?", (path, root)).fetchone()
-        if not row and not path.endswith(".md"):
-            row = conn.execute("SELECT * FROM notes WHERE path = ? AND root = ?", (path + ".md", root)).fetchone()
-    else:
-        row = conn.execute("SELECT * FROM notes WHERE path = ?", (path,)).fetchone()
-        if not row and not path.endswith(".md"):
-            row = conn.execute("SELECT * FROM notes WHERE path = ?", (path + ".md",)).fetchone()
+def get_note(conn: sqlite3.Connection, path: str) -> IndexedNote | None:
+    """Retrieve a note by path, from any root. Extension .md is optional."""
+    row = conn.execute("SELECT * FROM notes WHERE path = ?", (path,)).fetchone()
+    if not row and not path.endswith(".md"):
+        row = conn.execute("SELECT * FROM notes WHERE path = ?", (path + ".md",)).fetchone()
 
     return _row_to_note(row) if row else None
 
@@ -198,23 +186,14 @@ def get_indexed_mtimes(conn: sqlite3.Connection, root: str) -> dict[str, float]:
     return {row["path"]: row["mtime"] for row in rows}
 
 
-def get_notes_needing_embeddings(
-    conn: sqlite3.Connection, root: str | None = None
-) -> dict[str, tuple[int, str, str, str, str]]:
+def get_notes_needing_embeddings(conn: sqlite3.Connection) -> dict[str, tuple[int, str, str, str, str]]:
     """Get notes with missing or stale embeddings.
 
     Returns {root+path: (rowid, root, title, content, content_hash)}.
     """
-    if root:
-        rows = conn.execute(
-            """SELECT rowid, root, path, title, content, content_hash FROM notes
-               WHERE root = ? AND (embedding_hash IS NULL OR embedding_hash != content_hash)""",
-            (root,),
-        ).fetchall()
-    else:
-        rows = conn.execute(
-            "SELECT rowid, root, path, title, content, content_hash FROM notes WHERE embedding_hash IS NULL OR embedding_hash != content_hash"
-        ).fetchall()
+    rows = conn.execute(
+        "SELECT rowid, root, path, title, content, content_hash FROM notes WHERE embedding_hash IS NULL OR embedding_hash != content_hash"
+    ).fetchall()
 
     return {
         f"{row['root']}/{row['path']}": (row["rowid"], row["root"], row["title"], row["content"], row["content_hash"])
@@ -223,16 +202,11 @@ def get_notes_needing_embeddings(
 
 
 def get_outlinks(conn: sqlite3.Connection, root: str, path: str) -> list[tuple[str, list[str]]]:
-    """Get all wikilink targets from a note. Extension .md is optional."""
+    """Get all wikilink targets from a note."""
     rows = conn.execute(
         "SELECT target_raw FROM wikilinks WHERE source_root = ? AND source_path = ?",
         (root, path),
     ).fetchall()
-    if not rows and not path.endswith(".md"):
-        rows = conn.execute(
-            "SELECT target_raw FROM wikilinks WHERE source_root = ? AND source_path = ?",
-            (root, path + ".md"),
-        ).fetchall()
 
     results = []
     for row in rows:
@@ -345,10 +319,8 @@ def upsert_embedding(conn: sqlite3.Connection, note_rowid: int, embedding: np.nd
 
 
 def get_note_rowid(conn: sqlite3.Connection, path: str) -> int | None:
-    """Get the rowid for a note by path. Extension .md is optional."""
+    """Get the rowid for a note by path."""
     row = conn.execute("SELECT rowid FROM notes WHERE path = ?", (path,)).fetchone()
-    if not row and not path.endswith(".md"):
-        row = conn.execute("SELECT rowid FROM notes WHERE path = ?", (path + ".md",)).fetchone()
     return row[0] if row else None
 
 
@@ -357,8 +329,6 @@ def get_note_embedding(conn: sqlite3.Connection, path: str) -> np.ndarray | None
     import numpy as np
 
     rowid = get_note_rowid(conn, path)
-    if rowid is None:
-        return None
     row = conn.execute("SELECT embedding FROM notes_vec WHERE note_rowid = ?", (rowid,)).fetchone()
     return np.frombuffer(row[0], dtype=np.float32) if row else None
 

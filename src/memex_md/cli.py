@@ -636,8 +636,6 @@ def do_rename(
     old_file_path = root_path / old_path
     new_filename = new_name if new_name.endswith(".md") else f"{new_name}.md"
     new_path = str(Path(old_path).parent / new_filename)
-    if new_path.startswith("./"):
-        new_path = new_path[2:]
     new_file_path = root_path / new_path
     new_title = new_name.removesuffix(".md")
     new_path_without_ext = new_path.removesuffix(".md")
@@ -664,26 +662,19 @@ def do_rename(
     skipped_ambiguous: list[tuple[str, str]] = []
 
     for source_path, target_raw, link_type in links:
-        if link_type in ("title", "title_ambiguous"):
-            if not is_preferred_for_title:
-                skipped_ambiguous.append((source_path, target_raw))
-                continue
-            links_by_source.setdefault(source_path, []).append((target_raw, "title"))
-            continue
-        if link_type in ("path", "path_ambiguous"):
-            if not is_preferred_for_path:
-                skipped_ambiguous.append((source_path, target_raw))
-                continue
-            links_by_source.setdefault(source_path, []).append((target_raw, "path"))
-            continue
-        skipped_ambiguous.append((source_path, target_raw))
+        kind = link_type.removesuffix("_ambiguous")
+        is_preferred = is_preferred_for_title if kind == "title" else is_preferred_for_path
+        if is_preferred:
+            links_by_source.setdefault(source_path, []).append((target_raw, kind))
+        else:
+            skipped_ambiguous.append((source_path, target_raw))
 
     old_file_path.rename(new_file_path)
 
     updated_files = []
     for source_path, link_list in links_by_source.items():
         source_file = _find_file_in_roots(vc.paths, source_path)
-        if source_file is None or not source_file.exists():
+        if source_file is None:
             continue
 
         content = source_file.read_text(encoding="utf-8")
@@ -1003,8 +994,6 @@ def _format_find(result: dict) -> str:
 
     lines = []
     for vault_name, paths in result.items():
-        if not isinstance(paths, list):
-            continue
         if len(result) > 1:
             lines.append(vault_name)
         for path in paths:
@@ -1020,16 +1009,14 @@ def _format_search(result: dict) -> str:
 
     lines = []
     for vault_name, entries in result.items():
-        if isinstance(entries, dict) and "skipped" in entries:
+        if isinstance(entries, dict):
             lines.append(f"{vault_name}: {entries['skipped']}")
-            continue
-        if not isinstance(entries, list):
             continue
         lines.append(vault_name)
         for entry in entries:
             if isinstance(entry, str):
                 lines.append(f"  {entry}")
-            elif isinstance(entry, dict):
+            else:
                 path = entry["path"]
                 tags = " ".join(f"#{t}" for t in entry.get("tags", []))
                 aliases = ", ".join(entry.get("aliases", []))
