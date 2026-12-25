@@ -177,16 +177,21 @@ def delete_note(conn: sqlite3.Connection, root: str, path: str) -> None:
 
 
 def delete_notes_outside(conn: sqlite3.Connection, roots: list[str]) -> int:
-    """Delete the notes of every root but the given ones, with their embeddings. Returns how many."""
-    rows = conn.execute(
-        "SELECT rowid FROM notes WHERE root NOT IN (SELECT value FROM json_each(?))", (json.dumps(roots),)
-    ).fetchall()
-    rowids = [(row["rowid"],) for row in rows]
-    if _has_embeddings(conn):
-        conn.executemany("DELETE FROM notes_vec WHERE note_rowid = ?", rowids)
-    conn.executemany("DELETE FROM notes WHERE rowid = ?", rowids)
+    """Delete the notes of every root but the given ones. Returns how many."""
+    deleted = conn.execute(
+        "DELETE FROM notes WHERE root NOT IN (SELECT value FROM json_each(?))", (json.dumps(roots),)
+    ).rowcount
     conn.commit()
-    return len(rowids)
+    return deleted
+
+
+def delete_stale_embeddings(conn: sqlite3.Connection) -> None:
+    """Delete the embeddings of notes no longer indexed, which a new note may have taken the rowid of."""
+    if _has_embeddings(conn):
+        conn.execute(
+            "DELETE FROM notes_vec WHERE note_rowid NOT IN (SELECT rowid FROM notes WHERE embedding_hash IS NOT NULL)"
+        )
+        conn.commit()
 
 
 def get_note(conn: sqlite3.Connection, path: str) -> IndexedNote | None:
@@ -281,10 +286,10 @@ def get_files_with_path(conn: sqlite3.Connection, path_without_ext: str) -> list
     return [row["path"] for row in rows]
 
 
-def find_links_to_note(conn: sqlite3.Connection, note_path: str) -> list[tuple[str, str, str]]:
+def find_links_to_note(conn: sqlite3.Connection, note_path: str) -> list[tuple[str, str, str, str]]:
     """Find all wikilinks that resolve to the given note.
 
-    Returns list of (source_path, target_raw, link_type) tuples where link_type is:
+    Returns list of (source_root, source_path, target_raw, link_type) tuples where link_type is:
     - "path": Link uses path (e.g., [[subdir/note]])
     - "path_ambiguous": Path link but multiple files match (different case)
     - "title": Link uses title (e.g., [[note]])
@@ -296,7 +301,7 @@ def find_links_to_note(conn: sqlite3.Connection, note_path: str) -> list[tuple[s
     results = []
 
     path_links = conn.execute(
-        "SELECT source_path, target_raw FROM wikilinks WHERE LOWER(target_raw) = LOWER(?)",
+        "SELECT source_root, source_path, target_raw FROM wikilinks WHERE LOWER(target_raw) = LOWER(?)",
         (path_without_ext,),
     ).fetchall()
 
@@ -305,10 +310,10 @@ def find_links_to_note(conn: sqlite3.Connection, note_path: str) -> list[tuple[s
 
     for row in path_links:
         link_type = "path_ambiguous" if is_path_ambiguous else "path"
-        results.append((row["source_path"], row["target_raw"], link_type))
+        results.append((row["source_root"], row["source_path"], row["target_raw"], link_type))
 
     title_links = conn.execute(
-        """SELECT source_path, target_raw FROM wikilinks
+        """SELECT source_root, source_path, target_raw FROM wikilinks
            WHERE LOWER(target_raw) = LOWER(?) AND target_raw NOT LIKE '%/%'""",
         (title,),
     ).fetchall()
@@ -318,7 +323,7 @@ def find_links_to_note(conn: sqlite3.Connection, note_path: str) -> list[tuple[s
 
     for row in title_links:
         link_type = "title_ambiguous" if is_title_ambiguous else "title"
-        results.append((row["source_path"], row["target_raw"], link_type))
+        results.append((row["source_root"], row["source_path"], row["target_raw"], link_type))
 
     return results
 

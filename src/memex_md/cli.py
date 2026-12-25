@@ -653,33 +653,33 @@ def do_rename(
         sorted_files = sorted(files_with_same_path, key=lambda p: (p.lower() != p, p.lower()))
         is_preferred_for_path = sorted_files[0] == old_path
 
-    links_by_source: dict[str, list[tuple[str, str]]] = {}
+    renamed = (note.root, new_path)
+    links_by_source: dict[tuple[str, str], list[tuple[str, str]]] = {}
     skipped_ambiguous: list[tuple[str, str]] = []
 
-    for source_path, target_raw, link_type in links:
+    for source_root, source_path, target_raw, link_type in links:
+        source = renamed if (source_root, source_path) == (note.root, old_path) else (source_root, source_path)
         kind = link_type.removesuffix("_ambiguous")
         is_preferred = is_preferred_for_title if kind == "title" else is_preferred_for_path
         if is_preferred:
-            links_by_source.setdefault(source_path, []).append((target_raw, kind))
+            links_by_source.setdefault(source, []).append((target_raw, kind))
         else:
-            skipped_ambiguous.append((source_path, target_raw))
+            skipped_ambiguous.append((source[1], target_raw))
 
     old_file_path.rename(new_file_path)
 
     updated_files = []
-    sources = [(path, _find_file_in_roots(vc.paths, path), found) for path, found in links_by_source.items()]
-    if old_path in links_by_source:
-        # The links may be the renamed note's own, or those of a note at the same path in another of the vault's directories.
-        sources.append((new_path, new_file_path, links_by_source[old_path]))
-
-    for source_path, source_file, link_list in sources:
-        if source_file is None:
+    # The renamed note is listed last.
+    for source in sorted(links_by_source, key=lambda source: source == renamed):
+        source_root, source_path = source
+        source_file = Path(source_root) / source_path
+        if not source_file.exists():
             continue
 
         content = source_file.read_text(encoding="utf-8")
         new_content = content
 
-        for target_raw, link_type in link_list:
+        for target_raw, link_type in links_by_source[source]:
             if link_type == "path":
                 pattern = re.compile(
                     r"\[\[" + re.escape(target_raw) + r"(\s*[#|][^\]]*)?(\]\])",
@@ -947,15 +947,6 @@ def resolve_note_for_user(conn: sqlite3.Connection, note_path: str) -> tuple[Ind
 def path_to_note_name(path: str) -> str:
     """Convert a note path to the name used in wikilinks (filename without .md)."""
     return Path(path).stem
-
-
-def _find_file_in_roots(roots: list[Path], rel_path: str) -> Path | None:
-    """Find a file across multiple root directories."""
-    for root in roots:
-        candidate = root / rel_path
-        if candidate.exists():
-            return candidate
-    return None
 
 
 # ── Text formatters ──────────────────────────────────────────────────────────

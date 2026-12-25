@@ -5,10 +5,13 @@ import subprocess
 import sys
 import tomllib
 from collections.abc import Callable
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+
+from memex_md.db import get_connection
 
 from .conftest import Memex
 
@@ -167,6 +170,30 @@ class TestSearch:
         ran = memex("search", "lentil", "-n", 1)
         assert (ran.out, ran.err) == ("work\n  recipes/soup.md\n", "Embedding 1 notes...\n")
 
+    def test_a_deleted_note_takes_no_place(self, memex: Memex, make_vault: MakeVault):
+        root = make_vault("work", self.NOTES, model="some/model")
+        assert memex("search", "carrot onion", "-n", 1).out == "work\n  recipes/soup.md\n"
+        (root / "recipes" / "soup.md").unlink()
+        assert memex("search", "carrot onion", "-n", 1).out == "work\n  recipes/stew.md\n"
+
+    def test_a_renamed_note_takes_one_place(self, memex: Memex, make_vault: MakeVault):
+        make_vault("work", self.NOTES, model="some/model")
+        memex("index")
+        memex("rename", "soup", "broth", "work")
+        assert memex("search", "carrot onion", "-n", 2).out == "work\n  recipes/broth.md\n  recipes/stew.md\n"
+
+    def test_an_index_that_kept_the_embedding_of_a_deleted_note_is_cleared_of_it(
+        self, memex: Memex, make_vault: MakeVault
+    ):
+        root = make_vault("work", self.NOTES, model="some/model")
+        memex("index")
+        (root / "recipes" / "soup.md").unlink()
+        with closing(get_connection(memex.data / "work" / "index.db")) as conn, conn:
+            conn.execute("DELETE FROM notes WHERE path = 'recipes/soup.md'")
+
+        ran = memex("search", "carrot onion", "-n", 1)
+        assert (ran.out, ran.err) == ("work\n  recipes/stew.md\n", "")
+
 
 @pytest.mark.usefixtures("no_sentence_transformers")
 def test_search_without_the_semantic_extra_says_what_to_install(memex: Memex, make_vault: MakeVault):
@@ -273,6 +300,16 @@ class TestExplore:
         (root / "new.md").write_text("red blue")
         assert memex("explore", "new", "work").out == "new.md [work]\n"
 
+    @pytest.mark.usefixtures("sentence_transformers")
+    def test_a_new_note_is_not_shown_notes_similar_to_a_deleted_one(self, memex: Memex, make_vault: MakeVault):
+        root = make_vault("work", {"a.md": "red blue", "gone.md": "red blue"}, model="some/model")
+        memex("index")
+        (root / "gone.md").unlink()
+        memex("find", "a")
+        # SQLite gives the next note the row number of the last one deleted.
+        (root / "new.md").write_text("green")
+        assert memex("explore", "new", "work").out == "new.md [work]\n"
+
 
 class TestRead:
     @pytest.fixture(autouse=True)
@@ -353,6 +390,36 @@ class TestRename:
         )
         texts = [(root / "docs" / name).read_text() for root, name in ((work, "new.md"), (more, "old.md"))]
         assert texts == ["one [[new]]", "two [[new]]"]
+
+    def test_linking_notes_of_one_path_are_each_updated(self, memex: Memex, make_vault: MakeVault, tmp_path: Path):
+        work, more = make_vault("work", {"old.md": "", "index.md": "[[old]]"}), tmp_path / "more"
+        write_notes(more, {"index.md": "see [[old]]"})
+        memex("vault:add", "work", more)
+        assert memex("rename", "old", "new", "work").out == (
+            "Renamed: old.md -> new.md\nUpdated 2 file(s):\n  index.md\n  index.md\n"
+        )
+        assert [(root / "index.md").read_text() for root in (work, more)] == ["[[new]]", "see [[new]]"]
+
+    def test_a_linking_note_in_a_directory_that_is_away_is_passed_over(
+        self, memex: Memex, make_vault: MakeVault, tmp_path: Path
+    ):
+        make_vault("work", {"old.md": ""})
+        disk = tmp_path / "disk"
+        write_notes(disk, {"d.md": "[[old]]"})
+        memex("vault:add", "work", disk)
+        memex("index")
+        disk.rename(tmp_path / "unmounted")
+        assert memex("rename", "old", "new", "work").out == "Renamed: old.md -> new.md\nNo links to update.\n"
+
+    def test_a_skipped_link_of_the_renamed_note_is_listed_under_its_new_path(
+        self, memex: Memex, make_vault: MakeVault, tmp_path: Path
+    ):
+        make_vault("work", {"a/config.md": "", "b/config.md": "[[config]]"})
+        more = tmp_path / "more"
+        write_notes(more, {"b/config.md": "[[config]]"})
+        memex("vault:add", "work", more)
+        skipped = memex("rename", "b/config", "settings", "work").out.splitlines()[3:]
+        assert sorted(skipped) == ["  b/config.md [[config]]", "  b/settings.md [[config]]"]
 
     def test_links_are_updated_in_every_directory_of_the_vault_and_none_taken_out_of_it(
         self, memex: Memex, make_vault: MakeVault, tmp_path: Path

@@ -11,6 +11,7 @@ from sqlite3 import Connection
 from memex_md.db import (
     delete_note,
     delete_notes_outside,
+    delete_stale_embeddings,
     get_indexed_mtimes,
     get_notes_needing_embeddings,
     init_db,
@@ -160,6 +161,8 @@ def index_vault(
         combined.deleted += stats.deleted
         combined.unchanged += stats.unchanged
         combined.errors.extend(stats.errors)
+
+    delete_stale_embeddings(conn)
 
     # Embed notes with missing or stale embeddings
     if model_name and model_name.lower() != "none":
