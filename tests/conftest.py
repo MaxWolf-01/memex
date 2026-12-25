@@ -23,9 +23,7 @@ class WordCountModel:
 
     DIM = 512
 
-    def __init__(self, name: str, device: str | None = None) -> None:
-        self.name = name
-        self.device = device
+    def __init__(self, _name: str, device: str | None = None) -> None:
         self.vocabulary: dict[str, int] = {}
 
     def get_embedding_dimension(self) -> int:
@@ -44,15 +42,13 @@ class WordCountModel:
 
 
 @pytest.fixture
-def sentence_transformers(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+def sentence_transformers(monkeypatch: pytest.MonkeyPatch) -> None:
     """sentence-transformers as installed, with the stand-in model and none loaded yet."""
     from memex_md import embeddings
 
-    module = SimpleNamespace(SentenceTransformer=WordCountModel)
-    monkeypatch.setitem(sys.modules, "sentence_transformers", module)
+    monkeypatch.setitem(sys.modules, "sentence_transformers", SimpleNamespace(SentenceTransformer=WordCountModel))
     monkeypatch.setattr(embeddings, "_model", None)
     monkeypatch.setattr(embeddings, "_model_key", None)
-    return module
 
 
 @pytest.fixture
