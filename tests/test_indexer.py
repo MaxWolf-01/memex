@@ -121,6 +121,14 @@ class TestIndexRoot:
         assert len(links) == 1
         assert links[0]["target_raw"] == "note1"
 
+    def test_a_note_that_cannot_be_read_leaves_the_others_indexed(self, conn, temp_vault):
+        (temp_vault / "latin1.md").write_bytes("caf\u00e9".encode("latin-1"))
+
+        stats = index_root(conn, temp_vault)
+
+        assert stats.added == 3
+        assert [error.split(":")[0] for error in stats.errors] == ["latin1.md"]
+
 
 class TestDiscoverFilesIgnore:
     def test_ignores_directory_by_name(self, temp_vault):
