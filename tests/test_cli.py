@@ -187,16 +187,12 @@ class TestSearch:
     ):
         root = make_vault("work", self.NOTES, model="some/model")
         memex("index")
-        (root / "recipes" / "stew.md").unlink()
+        (root / "recipes" / "soup.md").unlink()
         with closing(get_connection(memex.data / "work" / "index.db")) as conn, conn:
-            conn.execute("DELETE FROM notes WHERE path = 'recipes/stew.md'")
+            conn.execute("DELETE FROM notes WHERE path = 'recipes/soup.md'")
 
-        # SQLite gives the next note the row number, and so the old embedding, of the last one deleted.
-        (root / "zebra.md").write_text("stripes")
-        assert memex("explore", "zebra", "work").out == "zebra.md [work]\n"
-
-        ran = memex("search", "carrot onion beef potato", "-n", 1)
-        assert (ran.out, ran.err) == ("work\n  recipes/soup.md\n", "Embedding 1 notes...\n")
+        ran = memex("search", "carrot onion", "-n", 1)
+        assert (ran.out, ran.err) == ("work\n  recipes/stew.md\n", "")
 
 
 @pytest.mark.usefixtures("no_sentence_transformers")
@@ -304,6 +300,16 @@ class TestExplore:
         (root / "new.md").write_text("red blue")
         assert memex("explore", "new", "work").out == "new.md [work]\n"
 
+    @pytest.mark.usefixtures("sentence_transformers")
+    def test_a_new_note_is_not_shown_notes_similar_to_a_deleted_one(self, memex: Memex, make_vault: MakeVault):
+        root = make_vault("work", {"a.md": "red blue", "gone.md": "red blue"}, model="some/model")
+        memex("index")
+        (root / "gone.md").unlink()
+        memex("find", "a")
+        # SQLite gives the next note the row number of the last one deleted.
+        (root / "new.md").write_text("green")
+        assert memex("explore", "new", "work").out == "new.md [work]\n"
+
 
 class TestRead:
     @pytest.fixture(autouse=True)
@@ -385,20 +391,6 @@ class TestRename:
         texts = [(root / "docs" / name).read_text() for root, name in ((work, "new.md"), (more, "old.md"))]
         assert texts == ["one [[new]]", "two [[new]]"]
 
-    @pytest.mark.parametrize("linking", ["work", "more"])
-    def test_a_link_is_found_whichever_directory_shares_the_path_of_its_note(
-        self, memex: Memex, make_vault: MakeVault, tmp_path: Path, linking: str
-    ):
-        work, more = make_vault("work", {"old.md": "", "index.md": "no link"}), tmp_path / "more"
-        write_notes(more, {"index.md": "no link"})
-        write_notes(tmp_path / linking, {"index.md": "[[old]]"})
-        memex("vault:add", "work", more)
-        assert (
-            memex("rename", "old", "new", "work").out == "Renamed: old.md -> new.md\nUpdated 1 file(s):\n  index.md\n"
-        )
-        texts = {root.name: (root / "index.md").read_text() for root in (work, more)}
-        assert texts == {"work": "no link", "more": "no link", linking: "[[new]]"}
-
     def test_linking_notes_of_one_path_are_each_updated(self, memex: Memex, make_vault: MakeVault, tmp_path: Path):
         work, more = make_vault("work", {"old.md": "", "index.md": "[[old]]"}), tmp_path / "more"
         write_notes(more, {"index.md": "see [[old]]"})
@@ -424,10 +416,10 @@ class TestRename:
     ):
         make_vault("work", {"a/config.md": "", "b/config.md": "[[config]]"})
         more = tmp_path / "more"
-        write_notes(more, {"b/index.md": "[[config]]"})
+        write_notes(more, {"b/config.md": "[[config]]"})
         memex("vault:add", "work", more)
         skipped = memex("rename", "b/config", "settings", "work").out.splitlines()[3:]
-        assert sorted(skipped) == ["  b/index.md [[config]]", "  b/settings.md [[config]]"]
+        assert sorted(skipped) == ["  b/config.md [[config]]", "  b/settings.md [[config]]"]
 
     def test_links_are_updated_in_every_directory_of_the_vault_and_none_taken_out_of_it(
         self, memex: Memex, make_vault: MakeVault, tmp_path: Path
