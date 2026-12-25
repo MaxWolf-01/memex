@@ -115,6 +115,11 @@ def init_db(conn: sqlite3.Connection, model_name: str | None = None, embedding_d
     conn.commit()
 
 
+def _has_embeddings(conn: sqlite3.Connection) -> bool:
+    """Whether the vault was ever indexed with a model, which is what creates notes_vec."""
+    return conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'notes_vec'").fetchone() is not None
+
+
 def _row_to_note(row: sqlite3.Row) -> IndexedNote:
     return IndexedNote(
         root=row["root"],
@@ -169,6 +174,19 @@ def delete_note(conn: sqlite3.Connection, root: str, path: str) -> None:
     """Delete a note (wikilinks cascade automatically)."""
     conn.execute("DELETE FROM notes WHERE root = ? AND path = ?", (root, path))
     conn.commit()
+
+
+def delete_notes_outside(conn: sqlite3.Connection, roots: list[str]) -> int:
+    """Delete the notes of every root but the given ones, with their embeddings. Returns how many."""
+    rows = conn.execute(
+        "SELECT rowid FROM notes WHERE root NOT IN (SELECT value FROM json_each(?))", (json.dumps(roots),)
+    ).fetchall()
+    rowids = [(row["rowid"],) for row in rows]
+    if _has_embeddings(conn):
+        conn.executemany("DELETE FROM notes_vec WHERE note_rowid = ?", rowids)
+    conn.executemany("DELETE FROM notes WHERE rowid = ?", rowids)
+    conn.commit()
+    return len(rowids)
 
 
 def get_note(conn: sqlite3.Connection, path: str) -> IndexedNote | None:
@@ -327,6 +345,9 @@ def get_note_rowid(conn: sqlite3.Connection, path: str) -> int | None:
 def get_note_embedding(conn: sqlite3.Connection, path: str) -> np.ndarray | None:
     """Get the embedding vector for a note."""
     import numpy as np
+
+    if not _has_embeddings(conn):
+        return None
 
     rowid = get_note_rowid(conn, path)
     row = conn.execute("SELECT embedding FROM notes_vec WHERE note_rowid = ?", (rowid,)).fetchone()

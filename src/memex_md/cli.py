@@ -30,7 +30,7 @@ from memex_md.db import (
 )
 from memex_md.embeddings import embed_text, get_embedding_dim
 from memex_md.embeddings import is_available as semantic_available
-from memex_md.find import find_notes
+from memex_md.find import FindResult, find_notes
 from memex_md.indexer import index_vault
 from memex_md.logging import LOG_FILE, get_logger
 
@@ -491,23 +491,18 @@ def do_find(
     if not vaults:
         return {"error": f"Unknown vault '{vault}'. Available: {list(config.vaults.keys())}"}
 
-    all_notes: list[tuple[str, str, list[str]]] = []
-    vault_for_path: dict[str, str] = {}
-
+    hits: list[tuple[str, FindResult]] = []
     for vault_name, vc in vaults:
         conn = _ensure_indexed(vault_name, vc, global_ignore=config.ignore, semantic=False)
         notes = get_all_findable(conn)
         conn.close()
-        for path, title, aliases in notes:
-            all_notes.append((path, title, aliases))
-            vault_for_path[path] = vault_name
+        hits.extend((vault_name, hit) for hit in find_notes(notes, query))
 
-    hits = find_notes(all_notes, query, limit=limit)
+    hits.sort(key=lambda h: h[1].score, reverse=True)
 
     result: dict = {}
-    for hit in hits:
-        vn = vault_for_path[hit.path]
-        result.setdefault(vn, []).append(hit.path)
+    for vault_name, hit in hits[:limit]:
+        result.setdefault(vault_name, []).append(hit.path)
 
     if not result:
         result = {"message": f"No matches for '{query}'", "vaults_searched": [v for v, _ in vaults]}
@@ -672,8 +667,12 @@ def do_rename(
     old_file_path.rename(new_file_path)
 
     updated_files = []
-    for source_path, link_list in links_by_source.items():
-        source_file = _find_file_in_roots(vc.paths, source_path)
+    sources = [(path, _find_file_in_roots(vc.paths, path), found) for path, found in links_by_source.items()]
+    if old_path in links_by_source:
+        # The links may be the renamed note's own, or those of a note at the same path in another of the vault's directories.
+        sources.append((new_path, new_file_path, links_by_source[old_path]))
+
+    for source_path, source_file, link_list in sources:
         if source_file is None:
             continue
 

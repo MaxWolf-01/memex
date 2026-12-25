@@ -101,6 +101,16 @@ class TestFind:
         make_vault("work", {"docs/auth.md": ""})
         assert memex("find", "auth").out == "home\n  auth.md\nwork\n  docs/auth.md\n"
 
+    def test_a_path_two_vaults_share_is_listed_under_each(self, memex: Memex, make_vault: MakeVault):
+        make_vault("home", {"auth.md": ""})
+        make_vault("work", {"auth.md": ""})
+        assert memex("find", "auth").out == "home\n  auth.md\nwork\n  auth.md\n"
+
+    def test_the_limit_keeps_the_best_matches_of_all_vaults(self, memex: Memex, make_vault: MakeVault):
+        make_vault("home", {"authors.md": "", "auth-flow.md": ""})
+        make_vault("work", {"auth.md": ""})
+        assert memex("find", "auth", "-n", 1).out == "auth.md\n"
+
     def test_no_match(self, memex: Memex, make_vault: MakeVault):
         make_vault("work", {"auth.md": ""})
         assert memex("find", "zzzzxyzzy").out == "No matches for 'zzzzxyzzy'\n"
@@ -251,6 +261,12 @@ class TestExplore:
         assert [line.split()[0] for line in similar.splitlines()] == ["n0.md", "n1.md", "n2.md", "n3.md", "n4.md"]
 
     @pytest.mark.usefixtures("sentence_transformers")
+    def test_a_vault_never_indexed_for_search_has_no_similar_notes(self, memex: Memex, make_vault: MakeVault):
+        make_vault("work", {"a.md": "red blue [[b]]", "b.md": "red blue"}, model="some/model")
+        ran = memex("explore", "a", "work")
+        assert (ran.code, ran.out) == (0, "a.md [work]\n\nOutlinks:\n  b.md\n")
+
+    @pytest.mark.usefixtures("sentence_transformers")
     def test_a_note_not_embedded_yet_has_no_similar_notes(self, memex: Memex, make_vault: MakeVault):
         root = make_vault("work", {"old.md": "red blue"}, model="some/model")
         memex("index")
@@ -318,6 +334,25 @@ class TestRename:
         if (root / "Note.md").exists():
             pytest.skip("Filesystem is case-insensitive")
         assert memex("rename", "note", "Note", "work").out == "Renamed: note.md -> Note.md\nNo links to update.\n"
+
+    def test_a_notes_links_to_itself_are_updated(self, memex: Memex, make_vault: MakeVault):
+        root = make_vault("work", {"docs/old.md": "[[old#Usage]] [[docs/old|here]] [[other]]"})
+        assert memex("rename", "old", "new", "work").out == (
+            "Renamed: docs/old.md -> docs/new.md\nUpdated 1 file(s):\n  docs/new.md\n"
+        )
+        assert (root / "docs" / "new.md").read_text() == "[[new#Usage]] [[docs/new|here]] [[other]]"
+
+    def test_a_note_at_the_same_path_in_another_directory_of_the_vault_is_updated_too(
+        self, memex: Memex, make_vault: MakeVault, tmp_path: Path
+    ):
+        work, more = make_vault("work", {"docs/old.md": "one [[old]]"}), tmp_path / "more"
+        write_notes(more, {"docs/old.md": "two [[old]]"})
+        memex("vault:add", "work", more)
+        assert memex("rename", "docs/old.md", "new", "work").out == (
+            "Renamed: docs/old.md -> docs/new.md\nUpdated 2 file(s):\n  docs/old.md\n  docs/new.md\n"
+        )
+        texts = [(root / "docs" / name).read_text() for root, name in ((work, "new.md"), (more, "old.md"))]
+        assert texts == ["one [[new]]", "two [[new]]"]
 
     def test_links_are_updated_in_every_directory_of_the_vault_and_none_taken_out_of_it(
         self, memex: Memex, make_vault: MakeVault, tmp_path: Path
@@ -396,6 +431,23 @@ class TestVaults:
         assert memex("vault:list").out == f"me\n  {notes}\n"
         assert memex("vault:remove", "me", "--path", notes).out == "Removed vault 'me' (last path removed)\n"
         assert memex("vault:list").out.startswith("No vaults configured.")
+
+    def test_find_lists_no_notes_of_a_removed_path(self, memex: Memex, dirs: tuple[Path, Path]):
+        notes, journal = dirs
+        memex("vault:add", "me", notes, journal, "--model", "none")
+        assert memex("find", "day").out == "day.md\na.md\n"
+        memex("vault:remove", "me", "--path", journal)
+        assert memex("find", "day").out == "a.md\n"
+
+    @pytest.mark.usefixtures("sentence_transformers")
+    def test_notes_of_a_removed_path_take_no_place_in_search(self, memex: Memex, dirs: tuple[Path, Path]):
+        notes, journal = dirs
+        write_notes(notes, {"soup.md": "carrot onion"})
+        write_notes(journal, {"day.md": "carrot"})
+        memex("vault:add", "me", notes, journal, "--model", "some/model")
+        assert memex("search", "carrot", "-n", 1).out == "me\n  day.md\n"
+        memex("vault:remove", "me", "--path", journal)
+        assert memex("search", "carrot", "-n", 1).out == "me\n  soup.md\n"
 
     def test_remove_a_whole_vault(self, memex: Memex, dirs: tuple[Path, Path]):
         memex("vault:add", "me", *dirs)
