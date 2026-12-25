@@ -9,6 +9,7 @@ Always read the README.md first.
 ```bash
 make check                 # lint (ruff) + typecheck (ty)
 make test                  # pytest
+make coverage              # pytest, failing under 100% of lines and branches; TESTS="tests/test_cli.py" runs those files alone, without the threshold
 make fix                   # auto-fix lint issues
 uv run pytest tests/test_parser.py -k "test_name"  # single test
 ```

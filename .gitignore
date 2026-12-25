@@ -17,6 +17,7 @@ dist/
 # Test artifacts
 test-vault/
 .pytest_cache/
+.coverage*
 
 # Database
 *.db

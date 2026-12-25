@@ -47,6 +47,7 @@ dev = [
     "numpy>=2.3.0",
     "pre-commit>=4.0.0",
     "pytest>=9.0.2",
+    "pytest-cov>=7.0.0",
     "ruff>=0.14.10",
     "ty>=0.0.1a1",
 ]
@@ -84,3 +85,13 @@ python-version = "3.14"
 [tool.ty.analysis]
 # The semantic extra, which brings torch; a checkout without it still type-checks.
 allowed-unresolved-imports = ["sentence_transformers.**"]
+
+[tool.coverage.run]
+source = ["memex_md"]
+branch = true
+patch = ["subprocess"]
+
+[tool.coverage.report]
+fail_under = 100
+show_missing = true
+skip_covered = true
