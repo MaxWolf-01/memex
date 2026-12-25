@@ -57,13 +57,7 @@ def get_model(model_name: str, device: str | None = None) -> SentenceTransformer
         # Import inside the quiet context so TQDM_DISABLE is set before tqdm's
         # envwrap decorator captures the environment at import time.
         with _quiet_model_load():
-            try:
-                from sentence_transformers import SentenceTransformer
-            except ImportError:
-                raise ImportError(
-                    "sentence-transformers is required for semantic search. "
-                    "Install with: pip install memex-md[semantic]"
-                ) from None
+            from sentence_transformers import SentenceTransformer
 
             logger.info("Loading embedding model: %s (device: %s)", model_name, device or "auto")
             _model = SentenceTransformer(model_name, device=device)

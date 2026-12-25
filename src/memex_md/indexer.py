@@ -4,7 +4,6 @@ import hashlib
 import os
 import sys
 import time
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from sqlite3 import Connection
@@ -72,7 +71,6 @@ def discover_files(vault_path: Path, ignore: list[str] | None = None) -> dict[st
 def index_root(
     conn: Connection,
     root_path: Path,
-    on_progress: Callable[[str], None] | None = None,
     ignore: list[str] | None = None,
 ) -> IndexStats:
     """Index a single root directory within a vault."""
@@ -96,12 +94,8 @@ def index_root(
     stats.unchanged = len(unchanged_paths)
 
     to_index = new_paths | changed_paths
-    total = len(to_index)
 
-    if total > 0 and on_progress:
-        on_progress(f"Indexing {total} files in {root_path}...")
-
-    for i, rel_path in enumerate(sorted(to_index)):
+    for rel_path in sorted(to_index):
         filepath = root_path / rel_path
         filename = filepath.name
 
@@ -119,9 +113,6 @@ def index_root(
         except Exception as e:
             stats.errors.append(f"{rel_path}: {e}")
             log.error("Index error in '%s': %s: %s", root_str, rel_path, e)
-
-        if on_progress and total >= 10 and (i + 1) % max(1, total // 10) == 0:
-            on_progress(f"  {i + 1}/{total} indexed")
 
     for rel_path in deleted_paths:
         delete_note(conn, root_str, rel_path)
@@ -147,7 +138,6 @@ def index_vault(
     roots: list[Path],
     model_name: str | None = None,
     embedding_dim: int | None = None,
-    on_progress: Callable[[str], None] | None = None,
     ignore: list[str] | None = None,
     device: str | None = None,
 ) -> IndexStats:
@@ -157,12 +147,10 @@ def index_vault(
     combined = IndexStats()
     for root_path in roots:
         if not root_path.exists():
-            if on_progress:
-                on_progress(f"Root not found: {root_path}")
             combined.errors.append(f"Root path does not exist: {root_path}")
             continue
 
-        stats = index_root(conn, root_path, on_progress, ignore=ignore)
+        stats = index_root(conn, root_path, ignore=ignore)
         combined.added += stats.added
         combined.updated += stats.updated
         combined.deleted += stats.deleted
