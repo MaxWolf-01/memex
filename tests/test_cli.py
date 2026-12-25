@@ -342,6 +342,18 @@ class TestRename:
         )
         assert (root / "docs" / "new.md").read_text() == "[[new#Usage]] [[docs/new|here]] [[other]]"
 
+    def test_a_note_at_the_same_path_in_another_directory_of_the_vault_is_updated_too(
+        self, memex: Memex, make_vault: MakeVault, tmp_path: Path
+    ):
+        work, more = make_vault("work", {"docs/old.md": "one [[old]]"}), tmp_path / "more"
+        write_notes(more, {"docs/old.md": "two [[old]]"})
+        memex("vault:add", "work", more)
+        assert memex("rename", "docs/old.md", "new", "work").out == (
+            "Renamed: docs/old.md -> docs/new.md\nUpdated 2 file(s):\n  docs/old.md\n  docs/new.md\n"
+        )
+        texts = [(root / "docs" / name).read_text() for root, name in ((work, "new.md"), (more, "old.md"))]
+        assert texts == ["one [[new]]", "two [[new]]"]
+
     def test_links_are_updated_in_every_directory_of_the_vault_and_none_taken_out_of_it(
         self, memex: Memex, make_vault: MakeVault, tmp_path: Path
     ):
@@ -423,9 +435,9 @@ class TestVaults:
     def test_find_lists_no_notes_of_a_removed_path(self, memex: Memex, dirs: tuple[Path, Path]):
         notes, journal = dirs
         memex("vault:add", "me", notes, journal, "--model", "none")
-        assert "day.md" in memex("find", "day").out.splitlines()
+        assert memex("find", "day").out == "day.md\na.md\n"
         memex("vault:remove", "me", "--path", journal)
-        assert "day.md" not in memex("find", "day").out.splitlines()
+        assert memex("find", "day").out == "a.md\n"
 
     @pytest.mark.usefixtures("sentence_transformers")
     def test_notes_of_a_removed_path_take_no_place_in_search(self, memex: Memex, dirs: tuple[Path, Path]):

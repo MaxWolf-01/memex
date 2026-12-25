@@ -146,6 +146,9 @@ def index_vault(
     init_db(conn, model_name, embedding_dim)
 
     combined = IndexStats(deleted=delete_notes_outside(conn, [str(root) for root in roots]))
+    if combined.deleted:
+        log.info("Deleted %d notes of directories no longer in the vault", combined.deleted)
+
     for root_path in roots:
         if not root_path.exists():
             combined.errors.append(f"Root path does not exist: {root_path}")
