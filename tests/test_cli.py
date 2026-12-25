@@ -251,6 +251,12 @@ class TestExplore:
         assert [line.split()[0] for line in similar.splitlines()] == ["n0.md", "n1.md", "n2.md", "n3.md", "n4.md"]
 
     @pytest.mark.usefixtures("sentence_transformers")
+    def test_a_vault_never_indexed_for_search_has_no_similar_notes(self, memex: Memex, make_vault: MakeVault):
+        make_vault("work", {"a.md": "red blue [[b]]", "b.md": "red blue"}, model="some/model")
+        ran = memex("explore", "a", "work")
+        assert (ran.code, ran.out) == (0, "a.md [work]\n\nOutlinks:\n  b.md\n")
+
+    @pytest.mark.usefixtures("sentence_transformers")
     def test_a_note_not_embedded_yet_has_no_similar_notes(self, memex: Memex, make_vault: MakeVault):
         root = make_vault("work", {"old.md": "red blue"}, model="some/model")
         memex("index")
