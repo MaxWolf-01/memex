@@ -335,6 +335,13 @@ class TestRename:
             pytest.skip("Filesystem is case-insensitive")
         assert memex("rename", "note", "Note", "work").out == "Renamed: note.md -> Note.md\nNo links to update.\n"
 
+    def test_a_notes_links_to_itself_are_updated(self, memex: Memex, make_vault: MakeVault):
+        root = make_vault("work", {"docs/old.md": "[[old#Usage]] [[docs/old|here]] [[other]]"})
+        assert memex("rename", "old", "new", "work").out == (
+            "Renamed: docs/old.md -> docs/new.md\nUpdated 1 file(s):\n  docs/new.md\n"
+        )
+        assert (root / "docs" / "new.md").read_text() == "[[new#Usage]] [[docs/new|here]] [[other]]"
+
     def test_links_are_updated_in_every_directory_of_the_vault_and_none_taken_out_of_it(
         self, memex: Memex, make_vault: MakeVault, tmp_path: Path
     ):

@@ -667,8 +667,12 @@ def do_rename(
     old_file_path.rename(new_file_path)
 
     updated_files = []
-    for source_path, link_list in links_by_source.items():
-        source_file = _find_file_in_roots(vc.paths, source_path)
+    sources = [(path, _find_file_in_roots(vc.paths, path), found) for path, found in links_by_source.items()]
+    if old_path in links_by_source:
+        # The links may be the renamed note's own, or those of a note at the same path in another of the vault's directories.
+        sources.append((new_path, new_file_path, links_by_source[old_path]))
+
+    for source_path, source_file, link_list in sources:
         if source_file is None:
             continue
 
