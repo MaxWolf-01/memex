@@ -5,10 +5,13 @@ import subprocess
 import sys
 import tomllib
 from collections.abc import Callable
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+
+from memex_md.db import get_connection
 
 from .conftest import Memex
 
@@ -165,6 +168,34 @@ class TestSearch:
         os.utime(soup, (soup.stat().st_atime, soup.stat().st_mtime + 10))
 
         ran = memex("search", "lentil", "-n", 1)
+        assert (ran.out, ran.err) == ("work\n  recipes/soup.md\n", "Embedding 1 notes...\n")
+
+    def test_a_deleted_note_takes_no_place(self, memex: Memex, make_vault: MakeVault):
+        root = make_vault("work", self.NOTES, model="some/model")
+        assert memex("search", "carrot onion", "-n", 1).out == "work\n  recipes/soup.md\n"
+        (root / "recipes" / "soup.md").unlink()
+        assert memex("search", "carrot onion", "-n", 1).out == "work\n  recipes/stew.md\n"
+
+    def test_a_renamed_note_takes_one_place(self, memex: Memex, make_vault: MakeVault):
+        make_vault("work", self.NOTES, model="some/model")
+        memex("index")
+        memex("rename", "soup", "broth", "work")
+        assert memex("search", "carrot onion", "-n", 2).out == "work\n  recipes/broth.md\n  recipes/stew.md\n"
+
+    def test_an_index_that_kept_the_embedding_of_a_deleted_note_is_cleared_of_it(
+        self, memex: Memex, make_vault: MakeVault
+    ):
+        root = make_vault("work", self.NOTES, model="some/model")
+        memex("index")
+        (root / "recipes" / "stew.md").unlink()
+        with closing(get_connection(memex.data / "work" / "index.db")) as conn, conn:
+            conn.execute("DELETE FROM notes WHERE path = 'recipes/stew.md'")
+
+        # SQLite gives the next note the row number, and so the old embedding, of the last one deleted.
+        (root / "zebra.md").write_text("stripes")
+        assert memex("explore", "zebra", "work").out == "zebra.md [work]\n"
+
+        ran = memex("search", "carrot onion beef potato", "-n", 1)
         assert (ran.out, ran.err) == ("work\n  recipes/soup.md\n", "Embedding 1 notes...\n")
 
 
