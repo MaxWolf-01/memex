@@ -385,6 +385,50 @@ class TestRename:
         texts = [(root / "docs" / name).read_text() for root, name in ((work, "new.md"), (more, "old.md"))]
         assert texts == ["one [[new]]", "two [[new]]"]
 
+    @pytest.mark.parametrize("linking", ["work", "more"])
+    def test_a_link_is_found_whichever_directory_shares_the_path_of_its_note(
+        self, memex: Memex, make_vault: MakeVault, tmp_path: Path, linking: str
+    ):
+        work, more = make_vault("work", {"old.md": "", "index.md": "no link"}), tmp_path / "more"
+        write_notes(more, {"index.md": "no link"})
+        write_notes(tmp_path / linking, {"index.md": "[[old]]"})
+        memex("vault:add", "work", more)
+        assert (
+            memex("rename", "old", "new", "work").out == "Renamed: old.md -> new.md\nUpdated 1 file(s):\n  index.md\n"
+        )
+        texts = {root.name: (root / "index.md").read_text() for root in (work, more)}
+        assert texts == {"work": "no link", "more": "no link", linking: "[[new]]"}
+
+    def test_linking_notes_of_one_path_are_each_updated(self, memex: Memex, make_vault: MakeVault, tmp_path: Path):
+        work, more = make_vault("work", {"old.md": "", "index.md": "[[old]]"}), tmp_path / "more"
+        write_notes(more, {"index.md": "see [[old]]"})
+        memex("vault:add", "work", more)
+        assert memex("rename", "old", "new", "work").out == (
+            "Renamed: old.md -> new.md\nUpdated 2 file(s):\n  index.md\n  index.md\n"
+        )
+        assert [(root / "index.md").read_text() for root in (work, more)] == ["[[new]]", "see [[new]]"]
+
+    def test_a_linking_note_in_a_directory_that_is_away_is_passed_over(
+        self, memex: Memex, make_vault: MakeVault, tmp_path: Path
+    ):
+        make_vault("work", {"old.md": ""})
+        disk = tmp_path / "disk"
+        write_notes(disk, {"d.md": "[[old]]"})
+        memex("vault:add", "work", disk)
+        memex("index")
+        disk.rename(tmp_path / "unmounted")
+        assert memex("rename", "old", "new", "work").out == "Renamed: old.md -> new.md\nNo links to update.\n"
+
+    def test_a_skipped_link_of_the_renamed_note_is_listed_under_its_new_path(
+        self, memex: Memex, make_vault: MakeVault, tmp_path: Path
+    ):
+        make_vault("work", {"a/config.md": "", "b/config.md": "[[config]]"})
+        more = tmp_path / "more"
+        write_notes(more, {"b/index.md": "[[config]]"})
+        memex("vault:add", "work", more)
+        skipped = memex("rename", "b/config", "settings", "work").out.splitlines()[3:]
+        assert sorted(skipped) == ["  b/index.md [[config]]", "  b/settings.md [[config]]"]
+
     def test_links_are_updated_in_every_directory_of_the_vault_and_none_taken_out_of_it(
         self, memex: Memex, make_vault: MakeVault, tmp_path: Path
     ):

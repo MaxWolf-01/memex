@@ -286,10 +286,10 @@ def get_files_with_path(conn: sqlite3.Connection, path_without_ext: str) -> list
     return [row["path"] for row in rows]
 
 
-def find_links_to_note(conn: sqlite3.Connection, note_path: str) -> list[tuple[str, str, str]]:
+def find_links_to_note(conn: sqlite3.Connection, note_path: str) -> list[tuple[str, str, str, str]]:
     """Find all wikilinks that resolve to the given note.
 
-    Returns list of (source_path, target_raw, link_type) tuples where link_type is:
+    Returns list of (source_root, source_path, target_raw, link_type) tuples where link_type is:
     - "path": Link uses path (e.g., [[subdir/note]])
     - "path_ambiguous": Path link but multiple files match (different case)
     - "title": Link uses title (e.g., [[note]])
@@ -301,7 +301,7 @@ def find_links_to_note(conn: sqlite3.Connection, note_path: str) -> list[tuple[s
     results = []
 
     path_links = conn.execute(
-        "SELECT source_path, target_raw FROM wikilinks WHERE LOWER(target_raw) = LOWER(?)",
+        "SELECT source_root, source_path, target_raw FROM wikilinks WHERE LOWER(target_raw) = LOWER(?)",
         (path_without_ext,),
     ).fetchall()
 
@@ -310,10 +310,10 @@ def find_links_to_note(conn: sqlite3.Connection, note_path: str) -> list[tuple[s
 
     for row in path_links:
         link_type = "path_ambiguous" if is_path_ambiguous else "path"
-        results.append((row["source_path"], row["target_raw"], link_type))
+        results.append((row["source_root"], row["source_path"], row["target_raw"], link_type))
 
     title_links = conn.execute(
-        """SELECT source_path, target_raw FROM wikilinks
+        """SELECT source_root, source_path, target_raw FROM wikilinks
            WHERE LOWER(target_raw) = LOWER(?) AND target_raw NOT LIKE '%/%'""",
         (title,),
     ).fetchall()
@@ -323,7 +323,7 @@ def find_links_to_note(conn: sqlite3.Connection, note_path: str) -> list[tuple[s
 
     for row in title_links:
         link_type = "title_ambiguous" if is_title_ambiguous else "title"
-        results.append((row["source_path"], row["target_raw"], link_type))
+        results.append((row["source_root"], row["source_path"], row["target_raw"], link_type))
 
     return results
 
