@@ -78,10 +78,6 @@ class TestScoring:
         results = find_notes(NOTES, "zzzzxyzzy")
         assert len(results) == 0
 
-    def test_limit(self):
-        results = find_notes(NOTES, "a", limit=3)
-        assert len(results) <= 3
-
     def test_case_insensitive(self):
         results = find_notes(NOTES, "LSTM")
         assert results[0].path == "lstm.md"

@@ -61,14 +61,12 @@ def _score_part(part: str, title_lower: str, aliases_lower: list[str], path_lowe
 def find_notes(
     notes: list[tuple[str, str, list[str]]],
     query: str,
-    limit: int = 10,
 ) -> list[FindResult]:
     """Find notes matching query by title, alias, and path.
 
     Args:
         notes: List of (path, title, aliases) tuples from the database.
         query: User query string, split on whitespace into parts.
-        limit: Maximum number of results to return.
 
     Returns:
         Sorted list of FindResult, best match first.
@@ -94,4 +92,4 @@ def find_notes(
             results.append(FindResult(path=path, title=title, aliases=aliases, score=total))
 
     results.sort(key=lambda r: r.score, reverse=True)
-    return results[:limit]
+    return results

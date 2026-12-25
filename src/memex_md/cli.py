@@ -496,7 +496,7 @@ def do_find(
         conn = _ensure_indexed(vault_name, vc, global_ignore=config.ignore, semantic=False)
         notes = get_all_findable(conn)
         conn.close()
-        hits.extend((vault_name, hit) for hit in find_notes(notes, query, limit=len(notes)))
+        hits.extend((vault_name, hit) for hit in find_notes(notes, query))
 
     hits.sort(key=lambda h: h[1].score, reverse=True)
 
