@@ -101,6 +101,16 @@ class TestFind:
         make_vault("work", {"docs/auth.md": ""})
         assert memex("find", "auth").out == "home\n  auth.md\nwork\n  docs/auth.md\n"
 
+    def test_a_path_two_vaults_share_is_listed_under_each(self, memex: Memex, make_vault: MakeVault):
+        make_vault("home", {"auth.md": ""})
+        make_vault("work", {"auth.md": ""})
+        assert memex("find", "auth").out == "home\n  auth.md\nwork\n  auth.md\n"
+
+    def test_the_limit_keeps_the_best_matches_of_all_vaults(self, memex: Memex, make_vault: MakeVault):
+        make_vault("home", {"authors.md": "", "auth-flow.md": ""})
+        make_vault("work", {"auth.md": ""})
+        assert memex("find", "auth", "-n", 1).out == "auth.md\n"
+
     def test_no_match(self, memex: Memex, make_vault: MakeVault):
         make_vault("work", {"auth.md": ""})
         assert memex("find", "zzzzxyzzy").out == "No matches for 'zzzzxyzzy'\n"
